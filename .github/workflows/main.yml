@@ -1,46 +1,52 @@
 name: build
-on: [push, workflow_dispatch]
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 
-      # If the project was uploaded as a zip, unpack it first.
-      - name: Extract project zip
+      - name: Extract zip
         run: |
           shopt -s nullglob
           zips=(*.zip)
-          if [ ${#zips[@]} -eq 0 ]; then
-            echo "No zip, building the repository as it is"
-            exit 0
-          fi
-          if [ ${#zips[@]} -gt 1 ]; then
-            echo "::error::Keep only one zip in the repository: ${zips[*]}"
+          if [ ${#zips[@]} -ne 1 ]; then
+            echo "::error::Expected exactly one .zip in the repo root, found ${#zips[@]}"
             exit 1
           fi
-          tmp=$(mktemp -d)
-          unzip -q "${zips[0]}" -d "$tmp"
-          gradle_file=$(find "$tmp" -name build.gradle | head -n 1)
+          unzip -q "${zips[0]}" -d extracted
+          gradle_file=$(find extracted -name build.gradle -not -path '*/__MACOSX/*' | head -n 1)
           if [ -z "$gradle_file" ]; then
-            echo "::error::No build.gradle inside ${zips[0]}"
+            echo "::error::No build.gradle found inside ${zips[0]}"
             exit 1
           fi
-          rm -rf src
-          cp -a "$(dirname "$gradle_file")/." .
+          echo "PROJECT_DIR=$(dirname "$gradle_file")" >> "$GITHUB_ENV"
 
-      - uses: actions/setup-java@v5
+      # Minecraft 1.12.2 / Forge needs Java 8
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '8'
+
+      # ForgeGradle 3 needs Gradle 4.x (the zip has no Gradle wrapper)
       - uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: '4.10.3'
-      - run: gradle build --no-daemon
 
-      # Gives you the .jar itself to download, not a zip around it.
+      - name: Build mod
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: gradle build --no-daemon --stacktrace
+
       - uses: actions/upload-artifact@v7
         with:
-          path: build/libs/*.jar
-          archive: false
+          name: farmtycoon-jar
+          path: ${{ env.PROJECT_DIR }}/build/libs/*.jar
           if-no-files-found: error
