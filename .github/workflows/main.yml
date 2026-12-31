@@ -30,6 +30,9 @@ jobs:
           fi
           echo "PROJECT_DIR=$(dirname "$gradle_file")" >> "$GITHUB_ENV"
 
+      - name: Remove duplicate field in UltimateData
+        run: sed -i '/final List<Entry> entries = new ArrayList<>();/d' "$PROJECT_DIR/src/main/java/com/ashie/farmtycoon/UltimateData.java"
+
       # Minecraft 1.12.2 / Forge needs Java 8
       - uses: actions/setup-java@v6
         with:
